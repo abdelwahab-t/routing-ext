@@ -34,6 +34,10 @@ class RoutingExtServiceProvider extends ServiceProvider
             __DIR__ . '/../config/main.php' => config_path('routing-ext.php'),
         ], 'routing-config');
 
+        if ($this->app->routesAreCached()) {
+            return;
+        }
+
         $this->appBootService->boot(
             $this->app->basePath(),
             config('routing-ext.controllers_directories', [])

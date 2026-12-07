@@ -4,6 +4,7 @@ namespace AbdelwahabT\RoutingExt\Bootstrap;
 
 use AbdelwahabT\RoutingExt\Routing\Attributes\ResourceRoute;
 use AbdelwahabT\RoutingExt\Routing\Attributes\RouteOption;
+use Illuminate\Contracts\Config\Repository;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use ReflectionClass;
 use ReflectionException;
@@ -13,6 +14,10 @@ use AbdelwahabT\RoutingExt\Exceptions\ModuleClassNotFoundException;
 
 final readonly class RouteAttributesRegistrar
 {
+
+    public function __construct(
+        private Repository $config,
+    ){}
 
     /**
      * @throws ReflectionException|ModuleClassNotFoundException
@@ -106,12 +111,30 @@ final readonly class RouteAttributesRegistrar
             $class = $this->getClass($controller);
             $reflectionClass = new ReflectionClass($class);
 
+            $this->attachInvokableRoutesIfExists($routes, $reflectionClass, $class);
             $this->attachMethodsRoutesIfExists($routes, $reflectionClass, $class);
             $this->attachResourceRouteIfExists($routes, $reflectionClass, $class);
 
         }
 
         return $routes;
+    }
+
+    /**
+     * @throws ReflectionException
+     */
+    private function attachInvokableRoutesIfExists(
+        array &$routes, ReflectionClass $reflectionClass, string $class
+    ): void
+    {
+        foreach ($reflectionClass->getAttributes(RouteOption::class) as $attribute) {
+            $route = $attribute->newInstance();
+            $routes[$route->prefix][] = [
+                'routeOption' => $route,
+                'class' => $class,
+                'method' => $reflectionClass->getMethod('__invoke'),
+            ];
+        }
     }
 
     private function attachResourceRouteIfExists(
@@ -151,7 +174,7 @@ final readonly class RouteAttributesRegistrar
     {
         foreach ($groupedRoutes as $prefix => $routes) {
             Route::prefix($prefix)->group(function () use ($routes) {
-                foreach ($routes as $route) {
+                foreach ($this->sortRoutes($routes) as $route) {
                     if (isset($route['routeOption'])) {
                         $this->registerRoute(...$route);
                     } else if (isset($route['resourceRoute'])) {
@@ -162,7 +185,35 @@ final readonly class RouteAttributesRegistrar
         }
     }
 
+    private function sortRoutes(array $routes): array
+    {
+        $options = array_values(array_filter($routes, fn (array $route) => isset($route['routeOption'])));
+        $resources = array_values(array_filter($routes, fn (array $route) => isset($route['resourceRoute'])));
+
+        usort($options, fn (array $a, array $b) => $this->segmentKinds($a['routeOption']->uri) <=> $this->segmentKinds($b['routeOption']->uri));
+
+        return array_merge($options, $resources);
+    }
+
+    private function segmentKinds(?string $uri): array
+    {
+        return array_map(
+            fn (string $segment) => str_contains($segment, '{') ? 1 : 0,
+            explode('/', trim((string) $uri, '/'))
+        );
+    }
+
     private function registerResourceRoute(ResourceRoute $resourceRoute, string $class): void
+    {
+        if ($resourceRoute->as) {
+            Route::name($resourceRoute->as)->group(fn () => $this->registerResource($resourceRoute, $class));
+            return;
+        }
+
+        $this->registerResource($resourceRoute, $class);
+    }
+
+    private function registerResource(ResourceRoute $resourceRoute, string $class): void
     {
         $registration = Route::resource($resourceRoute->name, $class);
 
@@ -194,7 +245,7 @@ final readonly class RouteAttributesRegistrar
         }
 
         foreach ($resourceRoute->ability as $action => $ability) {
-            $route = Route::getRoutes()->getByName("{$resourceRoute->name}.{$action}");
+            $route = Route::getRoutes()->getByName("{$resourceRoute->as}{$resourceRoute->name}.{$action}");
 
             if (!$route) {
                 continue;
@@ -225,14 +276,14 @@ final readonly class RouteAttributesRegistrar
 
         $route->{$routeOption->method->value}(
             $routeOption->uri, [$class, $method->getName()]
-        );
+        )->where($routeOption->where);
 
     }
 
     private function getMiddlewares(RouteOption|ResourceRoute $routeOption): array
     {
 
-        $middlewares = [SubstituteBindings::class];
+        $middlewares = [];
 
         if ($routeOption->middleware) {
             if (is_array($routeOption->middleware)) {
@@ -241,6 +292,11 @@ final readonly class RouteAttributesRegistrar
                 $middlewares[] = $routeOption->middleware;
             }
         }
+
+        $middlewares = array_merge(
+            $middlewares,
+            $this->config->get('routing-ext.default_middleware', [SubstituteBindings::class])
+        );
 
         if ($routeOption->ability) {
             if (is_array($routeOption->ability)) {

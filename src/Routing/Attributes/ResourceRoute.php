@@ -16,5 +16,6 @@ class ResourceRoute
         public ?array $only = null,
         public ?array $except = null,
         public ?string $parameterName = null,
+        public ?string $as = null,
     ){}
 }

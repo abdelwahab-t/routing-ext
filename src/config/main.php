@@ -1,5 +1,7 @@
 <?php
 
+use Illuminate\Routing\Middleware\SubstituteBindings;
+
 return [
 
     /*
@@ -16,6 +18,21 @@ return [
     'controllers_directories' => [
         'app/Http/Controllers',
         'app/Modules/*/App/Http/Controllers',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Default Middleware
+    |--------------------------------------------------------------------------
+    |
+    | Middleware added after the middleware of every attribute route. Set it
+    | to an empty array when your routes name a middleware group (such as
+    | "api") that already contains SubstituteBindings.
+    |
+    */
+
+    'default_middleware' => [
+        SubstituteBindings::class,
     ],
 
 ];

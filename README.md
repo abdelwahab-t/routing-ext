@@ -19,7 +19,7 @@ The package will automatically register its service provider (`AbdelwahabT\Routi
 To publish the configuration file, run:
 
 ```bash
-php artisan vendor:publish --tag=routing-ext-config
+php artisan vendor:publish --tag=routing-config
 ```
 
 This will create a `config/routing-ext.php` file in your application where you can customize the controller directories.
@@ -85,7 +85,49 @@ The `#[RouteOption]` attribute accepts the following parameters:
 | `uri`          | `string`                                          | Yes      | The URI for the route                |
 | `name`         | `string`                                          | Yes      | The route name                       |
 | `prefix`       | `string`                                          | Yes      | The route prefix                     |
-| `middleware`   | `Illuminate\Routing\Controllers\Middleware\|string\|null` | No       | Middleware to apply to the route     |
+| `middleware`   | `Illuminate\Routing\Controllers\Middleware\|array\|string\|null` | No       | Middleware to apply to the route     |
+| `ability`      | `array\|string\|null`                             | No       | Abilities, added as `can:` middleware |
+| `where`        | `array<string, string>`                           | No       | Parameter constraints, e.g. `['id' => '[0-9]+']` |
+
+`#[RouteOption]` is repeatable, and may also be placed on an invokable controller class (the route then calls `__invoke`):
+
+```php
+#[RouteOption(HttpMethods::GET, 'cases', 'cases.index', middleware: 'web')]
+#[RouteOption(HttpMethods::GET, 'cases/{case}', 'cases.show', middleware: 'web')]
+final class PageController extends FrontendPageController
+{
+}
+```
+
+### Resource routes
+
+`#[ResourceRoute]` on a controller class registers `Route::resource()`:
+
+```php
+#[ResourceRoute(
+    name: 'branches',
+    prefix: BranchesController::PREFIX,
+    middleware: 'users.auth',
+    ability: ['store' => 'branches.create', 'update' => 'branches.update'],
+    except: ['create', 'edit'],
+    parameterName: 'branch',
+    as: 'api.',
+)]
+```
+
+`as` is a prefix for the route names (`api.branches.index`, ...). An associative `ability` applies each ability to its action only.
+
+### Route order
+
+Within a prefix, `#[RouteOption]` routes are registered with fixed segments before `{parameters}` (`drafting/settings` before `drafting/{template}`), whatever the order of the controller files, and resource routes after them.
+
+### Default middleware
+
+`SubstituteBindings` is added after the middleware of every route. If your routes name a middleware group that already contains it (such as `api`), or must not resolve route bindings, set `default_middleware` to `[]` in `config/routing-ext.php`.
+
+### Cached routes
+
+When the routes are cached (`php artisan route:cache`), the controllers are not scanned.
 
 ## License
 
